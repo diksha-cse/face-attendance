@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaceAttend</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1b1f27; --muted:#667085; --line:#d9dde4; --brand:#1f5eff; --ok:#12805c; --err:#c4321f; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --text:#e8ebf0; --muted:#98a2b3; --line:#323844; --brand:#6d97ff; --ok:#4cc79a; --err:#ff8a78; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:1.4rem; margin:0 0 16px; }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  label { display:block; font-size:.9rem; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:10px; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  button { padding:10px 16px; font:inherit; font-weight:600; color:#fff; background:var(--brand); border:0; border-radius:8px; cursor:pointer; margin:12px 8px 0 0; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+  .hidden { display:none; }
+  .video-wrap { position:relative; width:100%; max-width:480px; aspect-ratio:4/3; background:#000; border-radius:10px; overflow:hidden; }
+  video, canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #status { min-height:1.5em; margin-top:12px; font-weight:600; }
+  .ok { color:var(--ok); } .err { color:var(--err); } .muted { color:var(--muted); font-weight:400; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  .cards { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
+  .card { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px; text-align:center; }
+  .card b { display:block; font-size:1.6rem; line-height:1.2; }
+  .card span { font-size:.85rem; color:var(--muted); }
+  .card.present b { color:var(--ok); } .card.absent b { color:var(--err); } .card.late b { color:#b7791f; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:99px; font-size:.8rem; font-weight:600; }
+  .badge.late { color:#b7791f; border:1px solid #b7791f; }
+  .badge.ontime { color:var(--ok); border:1px solid var(--ok); }
+  #absentList { margin:0; padding-left:18px; }
+  @media (max-width:520px) { .cards { grid-template-columns:repeat(2, 1fr); } }
+  .top { display:flex; justify-content:space-between; align-items:center; }
+  .top button { margin:0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>FaceAttend</h1>
+    <button id="logoutBtn" class="ghost hidden">Log out</button>
+  </div>
+
+  <section id="loginBox">
+    <h2>Log in</h2>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <button id="loginBtn">Log in</button>
+    <div id="loginMsg" class="err"></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <h2>Dashboard <span id="dashDate" class="muted"></span></h2>
+      <div class="cards">
+        <div class="card"><b id="cTotal">0</b><span>Total</span></div>
+        <div class="card present"><b id="cPresent">0</b><span>Present</span></div>
+        <div class="card absent"><b id="cAbsent">0</b><span>Absent</span></div>
+        <div class="card late"><b id="cLate">0</b><span>Late</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Camera</h2>
+      <div class="video-wrap">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      <button id="camBtn">Start camera</button>
+      <div id="status" class="muted">Models load when you start the camera.</div>
+    </section>
+
+    <section>
+      <h2>Mark attendance</h2>
+      <button id="markBtn" disabled>Mark attendance</button>
+      <button id="autoBtn" class="ghost" disabled>Auto scan: off</button>
+    </section>
+
+    <section id="registerBox" class="hidden">
+      <h2>Register face (Admin)</h2>
+      <label for="personSel">Person</label>
+      <select id="personSel"></select>
+      <button id="saveFaceBtn" disabled>Save face sample</button>
+      <div class="muted">Save 3 to 5 samples per person, with different angles and light.</div>
+      <label for="newPid">Add a new person: ID</label>
+      <input id="newPid" placeholder="S101">
+      <label for="newName">Name</label>
+      <input id="newName" placeholder="Full name">
+      <label for="newRole">Role</label>
+      <select id="newRole"><option>Student</option><option>Teacher</option></select>
+      <button id="addPersonBtn" class="ghost">Add person</button>
+
+      <h2 style="margin-top:28px">Edit selected person</h2>
+      <label for="editPid">ID</label>
+      <input id="editPid">
+      <label for="editName">Name</label>
+      <input id="editName">
+      <label for="editRole">Role</label>
+      <select id="editRole"><option>Student</option><option>Teacher</option></select>
+      <button id="saveEditBtn">Save changes</button>
+      <button id="resetFaceBtn" class="ghost">Reset face samples</button>
+      <button id="deletePersonBtn" class="ghost">Delete person</button>
+    </section>
+
+    <section>
+      <h2>Report (CSV)</h2>
+      <label for="fromDate">From</label>
+      <input id="fromDate" type="date">
+      <label for="toDate">To</label>
+      <input id="toDate" type="date">
+      <button id="exportBtn">Download CSV</button>
+    </section>
+
+    <section>
+      <h2>Monthly report</h2>
+      <label for="monthSel">Month</label>
+      <input id="monthSel" type="month">
+      <button id="monthBtn">Show report</button>
+      <button id="monthCsvBtn" class="ghost" disabled>Download CSV</button>
+      <div id="monthInfo" class="muted" style="margin-top:10px"></div>
+      <table>
+        <thead><tr><th>Name</th><th>ID</th><th>Present</th><th>Late</th><th>%</th></tr></thead>
+        <tbody id="monthRows"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Today's attendance</h2>
+      <table>
+        <thead><tr><th>Name</th><th>ID</th><th>In</th><th>Out</th><th>Status</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Absent today</h2>
+      <ul id="absentList"></ul>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
+<script>
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
+let token = sessionStorage.getItem('token');
+let role = sessionStorage.getItem('role');
+let modelsReady = false, autoTimer = null, busy = false;
+
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay');
+
+function setStatus(msg, cls = '') { $('status').textContent = msg; $('status').className = cls; }
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+function showApp() {
+  $('loginBox').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('logoutBtn').classList.remove('hidden');
+  if (role === 'Admin') { $('registerBox').classList.remove('hidden'); loadPeople(); }
+  loadToday();
+}
+
+$('loginBtn').onclick = async () => {
+  const r = await api('/api/auth/login', 'POST', { email: $('email').value, password: $('password').value });
+  if (!r.ok) { $('loginMsg').textContent = r.data.error || 'Login failed'; return; }
+  token = r.data.token; role = r.data.role;
+  sessionStorage.setItem('token', token); sessionStorage.setItem('role', role);
+  $('loginMsg').textContent = '';
+  showApp();
+};
+
+$('logoutBtn').onclick = () => { sessionStorage.clear(); location.reload(); };
+
+let peopleCache = [];
+
+function fillEdit() {
+  const p = peopleCache.find(x => x._id === $('personSel').value);
+  $('editPid').value = p ? p.pid : '';
+  $('editName').value = p ? p.name : '';
+  $('editRole').value = p ? p.role : 'Student';
+}
+
+async function loadPeople(keepId) {
+  const r = await api('/api/people');
+  if (!r.ok) return;
+  peopleCache = r.data;
+  const current = keepId || $('personSel').value;
+  $('personSel').innerHTML = r.data.map(p =>
+    `<option value="${p._id}">${p.name} (${p.pid}) - ${p.descriptors.length} samples</option>`).join('');
+  if (current && peopleCache.some(p => p._id === current)) $('personSel').value = current;
+  fillEdit();
+}
+
+$('personSel').onchange = fillEdit;
+
+$('saveEditBtn').onclick = async () => {
+  const id = $('personSel').value;
+  if (!id) { setStatus('Select a person first.', 'err'); return; }
+  const r = await api(`/api/people/${id}`, 'PUT', {
+    pid: $('editPid').value, name: $('editName').value, role: $('editRole').value
+  });
+  if (r.ok) { setStatus(`Updated: ${r.data.name} (${r.data.pid})`, 'ok'); await loadPeople(id); loadToday(); }
+  else setStatus(r.data.error || 'Error', 'err');
+};
+
+$('resetFaceBtn').onclick = async () => {
+  const id = $('personSel').value;
+  if (!id) { setStatus('Select a person first.', 'err'); return; }
+  if (!confirm('Is person ke saare face samples hat jayenge. Continue?')) return;
+  const r = await api(`/api/people/${id}/descriptors`, 'DELETE');
+  if (r.ok) { setStatus(`Face samples cleared for ${r.data.name}. Ab naye samples save kijiye.`, 'ok'); loadPeople(id); }
+  else setStatus(r.data.error || 'Error', 'err');
+};
+
+$('deletePersonBtn').onclick = async () => {
+  const id = $('personSel').value;
+  if (!id) { setStatus('Select a person first.', 'err'); return; }
+  const p = peopleCache.find(x => x._id === id);
+  if (!confirm(`${p ? p.name : 'Is person'} aur uski saari attendance delete ho jayegi. Ye wapas nahi aayegi. Continue?`)) return;
+  const r = await api(`/api/people/${id}`, 'DELETE');
+  if (r.ok) { setStatus(`Deleted: ${r.data.name}`, 'ok'); await loadPeople(); loadToday(); }
+  else setStatus(r.data.error || 'Error', 'err');
+};
+
+async function loadToday() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const [r, s] = await Promise.all([
+    api('/api/attendance?date=' + today),
+    api('/api/attendance/summary?date=' + today)
+  ]);
+  if (!r.ok) return;
+  const lateAfter = s.ok ? s.data.lateAfter : '09:30:00';
+  $('rows').innerHTML = r.data.length
+    ? r.data.map(a => {
+        const isLate = a.time > lateAfter;
+        const badge = `<span class="badge ${isLate ? 'late' : 'ontime'}">${isLate ? 'Late' : 'On time'}</span>`;
+        return `<tr><td>${a.person.name}</td><td>${a.person.pid}</td><td>${a.time}</td><td>${a.checkOut || '-'}</td><td>${badge}</td></tr>`;
+      }).join('')
+    : '<tr><td colspan="5" class="muted">No attendance yet today.</td></tr>';
+
+  if (!s.ok) return;
+  $('dashDate').textContent = '- ' + today.split('-').reverse().join('-');
+  $('cTotal').textContent = s.data.total;
+  $('cPresent').textContent = s.data.present;
+  $('cAbsent').textContent = s.data.absent.length;
+  $('cLate').textContent = s.data.late;
+  $('absentList').innerHTML = s.data.absent.length
+    ? s.data.absent.map(p => `<li>${p.name} (${p.pid}) <span class="muted">${p.role}</span></li>`).join('')
+    : '<li class="muted">Everyone is present.</li>';
+}
+
+$('camBtn').onclick = async () => {
+  try {
+    setStatus('Loading face models...', 'muted');
+    if (!modelsReady) {
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+      ]);
+      modelsReady = true;
+    }
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+    await video.play();
+    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+    $('markBtn').disabled = false; $('autoBtn').disabled = false; $('saveFaceBtn').disabled = false;
+    $('camBtn').textContent = 'Camera on';
+    setStatus('Camera ready.', 'ok');
+    drawLoop();
+  } catch (e) {
+    setStatus('Camera or models failed: ' + e.message, 'err');
+  }
+};
+
+async function drawLoop() {
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+  const ctx = overlay.getContext('2d');
+  const tick = async () => {
+    if (!video.srcObject) return;
+    if (livenessRunning) { setTimeout(tick, 200); return; }
+    const det = await faceapi.detectSingleFace(video, opts);
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    if (det) {
+      const b = det.box;
+      ctx.strokeStyle = '#4cc79a'; ctx.lineWidth = 3;
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+    }
+    setTimeout(tick, 200);
+  };
+  tick();
+}
+
+async function getDescriptor() {
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 });
+  const res = await faceapi.detectSingleFace(video, opts).withFaceLandmarks().withFaceDescriptor();
+  return res ? Array.from(res.descriptor) : null;
+}
+
+// ---- Blink liveness (eye aspect ratio) ----
+const USE_BLINK = false;   // true = blink check ON, false = OFF (attendance seedha lagegi)
+const BLINK_CLOSE = 0.85;  // khuli aankh ka 85% se neeche = blink shuru
+const BLINK_REOPEN = 0.92; // wapas 92% se upar = blink poora
+
+function eyeEAR(p) {
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  return (d(p[1], p[5]) + d(p[2], p[4])) / (2 * d(p[0], p[3]));
+}
+
+async function readEAR() {
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 });
+  const res = await faceapi.detectSingleFace(video, opts).withFaceLandmarks();
+  if (!res) return null;
+  const lm = res.landmarks;
+  return (eyeEAR(lm.getLeftEye()) + eyeEAR(lm.getRightEye())) / 2;
+}
+
+// Adaptive: har insaan ki aankh alag hoti hai, isliye apni khuli aankh se compare karte hain
+let livenessRunning = false; // true hone par preview ka green box ruk jata hai, taaki detection tez chale
+
+async function waitForBlink(ms) {
+  const end = Date.now() + ms;
+  let baseline = 0, wasClosed = false, frames = 0;
+  livenessRunning = true;
+  try {
+    while (Date.now() < end) {
+      const ear = await readEAR();
+      if (ear === null) continue;
+      frames++;
+      baseline = Math.max(baseline * 0.995, ear);
+      setStatus(`Blink now... eye ${ear.toFixed(2)} / open ${baseline.toFixed(2)}`, 'muted');
+      if (ear < baseline * BLINK_CLOSE) wasClosed = true;
+      else if (wasClosed && ear > baseline * BLINK_REOPEN) return true;
+    }
+    console.log('Blink fail. frames:', frames, 'baseline:', baseline);
+    return false;
+  } finally {
+    livenessRunning = false;
+  }
+}
+
+async function markOnce(quiet) {
+  if (busy) return;
+  busy = true;
+  try {
+    if (USE_BLINK) {
+      const firstLook = await readEAR();
+      if (firstLook === null) { if (!quiet) setStatus('No face found. Look at the camera.', 'err'); return; }
+      setStatus('Liveness check: please blink once...', 'muted');
+      const blinked = await waitForBlink(6000);
+      if (!blinked) { setStatus('Blink not detected. Try again and blink once.', 'err'); return; }
+    }
+    const descriptor = await getDescriptor();
+    if (!descriptor) { if (!quiet) setStatus('No face found. Look at the camera.', 'err'); return; }
+    const r = await api('/api/attendance/mark', 'POST', { descriptor });
+    if (r.ok) {
+      const label = r.data.type === 'check-out' ? 'Check-out' : 'Check-in';
+      setStatus(`${label}: ${r.data.name} at ${r.data.time}`, 'ok');
+      loadToday();
+    }
+    else if (r.status === 409) setStatus(`${r.data.name}: ${r.data.error}`, 'muted');
+    else if (r.status === 404) setStatus('Face not recognised.', 'err');
+    else setStatus(r.data.error || 'Error', 'err');
+  } finally { busy = false; }
+}
+
+$('markBtn').onclick = () => markOnce(false);
+
+$('autoBtn').onclick = () => {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; $('autoBtn').textContent = 'Auto scan: off'; }
+  else { autoTimer = setInterval(() => markOnce(true), 2500); $('autoBtn').textContent = 'Auto scan: on'; }
+};
+
+$('saveFaceBtn').onclick = async () => {
+  const id = $('personSel').value;
+  if (!id) { setStatus('Select a person first.', 'err'); return; }
+  const descriptor = await getDescriptor();
+  if (!descriptor) { setStatus('No face found. Look at the camera.', 'err'); return; }
+  const r = await api(`/api/people/${id}/descriptors`, 'POST', { descriptor });
+  if (r.ok) { setStatus(`Saved sample ${r.data.samples} for ${r.data.name}`, 'ok'); loadPeople(); }
+  else setStatus(r.data.error || 'Error', 'err');
+};
+
+$('addPersonBtn').onclick = async () => {
+  const r = await api('/api/people', 'POST', { pid: $('newPid').value, name: $('newName').value, role: $('newRole').value });
+  if (r.ok) { setStatus('Person added. Select them above and save face samples.', 'ok'); await loadPeople(r.data._id); }
+  else setStatus(r.data.error || 'Error', 'err');
+};
+
+let monthData = null;
+{
+  const d = new Date();
+  $('monthSel').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+$('monthBtn').onclick = async () => {
+  const month = $('monthSel').value;
+  if (!month) { $('monthInfo').textContent = 'Pehle month chuniye.'; return; }
+  const r = await api('/api/attendance/monthly?month=' + month);
+  if (!r.ok) { $('monthInfo').textContent = r.data.error || 'Report load nahi hui.'; return; }
+  monthData = r.data;
+  $('monthInfo').textContent = `Working days: ${r.data.workingDays} (jin dino mein attendance lagi)`;
+  $('monthRows').innerHTML = r.data.people.length
+    ? r.data.people.map(p => {
+        const low = r.data.workingDays > 0 && p.percent < 75;
+        return `<tr><td>${p.name}</td><td>${p.pid}</td><td>${p.present}</td><td>${p.late}</td>` +
+               `<td class="${low ? 'err' : ''}">${p.percent}%</td></tr>`;
+      }).join('')
+    : '<tr><td colspan="5" class="muted">No people found.</td></tr>';
+  $('monthCsvBtn').disabled = false;
+};
+
+$('monthCsvBtn').onclick = () => {
+  if (!monthData) return;
+  const cell = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  const rows = ['ID,Name,Role,Present,Late,Working days,Percent'];
+  monthData.people.forEach(p =>
+    rows.push([p.pid, p.name, p.role, p.present, p.late, monthData.workingDays, p.percent + '%'].map(cell).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `monthly-${monthData.month}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('exportBtn').onclick = async () => {
+  const q = new URLSearchParams();
+  if ($('fromDate').value) q.set('from', $('fromDate').value);
+  if ($('toDate').value) q.set('to', $('toDate').value);
+  const res = await fetch('/api/attendance/export?' + q, { headers: { Authorization: 'Bearer ' + token } });
+  if (!res.ok) { setStatus('Export failed', 'err'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = 'attendance.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+if (token) showApp();
+</script>
+</body>
+</html>
